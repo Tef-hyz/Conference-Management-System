@@ -13,8 +13,7 @@ import java.util.List;
 /**
  * Repository abstraction (Dependency Inversion Principle):
  * roles and services depend on this interface, not on any concrete storage.
- * The provided implementation is file-based (FileDataStore), but it could be
- * swapped for a database implementation without touching business logic.
+ * Implementations provide file snapshots or Derby-backed relational storage.
  */
 public interface ConferenceRepository {
 
@@ -72,8 +71,15 @@ public interface ConferenceRepository {
     /** Flushes the current state to persistent storage. */
     void persist();
 
-    /** Commits related changes together or restores the in-memory snapshot on failure. */
+    /** Commits related changes together and rolls back on failure. */
     void transaction(Runnable action);
+
+    /** Runs a transaction that returns a result after the commit succeeds. */
+    default <T> T transact(java.util.function.Supplier<T> action) {
+        java.util.concurrent.atomic.AtomicReference<T> result = new java.util.concurrent.atomic.AtomicReference<>();
+        transaction(() -> result.set(action.get()));
+        return result.get();
+    }
 
     ConferenceConfiguration getConfiguration();
 
