@@ -39,6 +39,19 @@ public class Paper implements Serializable {
         this.institutions = requiredList(institutions, "Institutions");
     }
 
+    /** Reconstructs a persisted paper without generating a new decision timestamp. */
+    public static Paper restore(String id, String title, String abstractText, List<String> topics,
+            List<String> authors, List<String> institutions, List<String> reviewers,
+            PaperStatus status, String decisionBy, String decisionTime, String overrideReason) {
+        Paper paper = new Paper(id, title, abstractText, topics, authors, institutions);
+        reviewers.forEach(paper::addAssignedReviewer);
+        paper.status = java.util.Objects.requireNonNull(status);
+        paper.decisionBy = decisionBy;
+        paper.decisionTime = decisionTime;
+        paper.overrideReason = overrideReason;
+        return paper;
+    }
+
     /**
      * Projects this paper into an anonymous view (double-blind review):
      * author IDs and institutions are deliberately excluded.

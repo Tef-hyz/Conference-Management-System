@@ -12,7 +12,11 @@ public final class AuditEvent implements Serializable {
     private final String paperId;
     private final String details;
     public AuditEvent(String action, String userId, String paperId, String details) {
-        this.timestamp = Instant.now().toString();
+        this(Instant.now().toString(), action, userId, paperId, details);
+    }
+
+    public AuditEvent(String timestamp, String action, String userId, String paperId, String details) {
+        this.timestamp = timestamp;
         this.action = action;
         this.userId = userId;
         this.paperId = paperId;
@@ -22,6 +26,7 @@ public final class AuditEvent implements Serializable {
     public String getUserId() { return userId; }
     public String getPaperId() { return paperId; }
     public String getTimestamp() { return timestamp; }
+    public String getDetails() { return details; }
     @Override public String toString() {
         return timestamp + " | " + action + " | user=" + userId + " | paper=" + paperId + " | " + details;
     }

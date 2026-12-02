@@ -35,6 +35,17 @@ public class UserAccount implements Serializable {
         setInstitution(institution);
     }
 
+    /** Reconstructs an account with its existing credential hash. */
+    public static UserAccount restore(String id, String name, String email, String institution, String passwordHash) {
+        UserAccount account = new UserAccount(id, name, email, institution);
+        account.passwordHash = passwordHash;
+        return account;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
     // ---- password handling ----
 
     /** Sets the password; only its SHA-256 hash is kept. */
