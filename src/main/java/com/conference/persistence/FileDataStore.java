@@ -10,7 +10,7 @@ public class FileDataStore implements ConferenceRepository {
     private final File storageFile;
     private DataStore store;
     private int transactionDepth;
-    public static final String DEMO_PASSWORD = "123456";
+    public static final String DEMO_PASSWORD = DemoData.DEMO_PASSWORD;
 
     public FileDataStore() { this(new File("data", "conference-data.ser")); }
     public FileDataStore(File storageFile) {
@@ -33,7 +33,7 @@ public class FileDataStore implements ConferenceRepository {
         }
         store = new DataStore();
         transactionDepth++;
-        try { seedDemoData(); } finally { transactionDepth--; }
+        try { DemoData.seed(this); } finally { transactionDepth--; }
         persist();
         System.out.println("[FileDataStore] First run: created demo data in " + storageFile.getPath());
         System.out.println("[FileDataStore] Demo users U001-U006, password for all: " + DEMO_PASSWORD);
@@ -203,54 +203,4 @@ public class FileDataStore implements ConferenceRepository {
         transaction(() -> store.auditEvents.add(event));
     }
     @Override public synchronized List<AuditEvent> findAuditEvents() { return new ArrayList<AuditEvent>(store.auditEvents); }
-
-    private void seedDemoData() {
-        UserAccount alice = new UserAccount(nextUserId(), "Alice Chen", "alice@cityu.edu.hk", "City University");
-        alice.setPassword(DEMO_PASSWORD);
-        alice.addRole(new AuthorRole(alice));
-        saveUser(alice);
-
-        UserAccount bob = new UserAccount(nextUserId(), "Bob Li", "bob@hku.hk", "HKU");
-        bob.setPassword(DEMO_PASSWORD);
-        bob.addRole(new AuthorRole(bob));
-        saveUser(bob);
-
-        UserAccount carol = new UserAccount(nextUserId(), "Carol Wong", "carol@polyu.hk", "PolyU");
-        carol.setPassword(DEMO_PASSWORD);
-        ReviewerRole carolReviewer = new ReviewerRole(carol);
-        carolReviewer.addExpertiseTopic("Machine Learning");
-        carolReviewer.addExpertiseTopic("NLP");
-        carol.addRole(carolReviewer);
-        saveUser(carol);
-
-        UserAccount dave = new UserAccount(nextUserId(), "Dave Smith", "dave@ust.hk", "HKUST");
-        dave.setPassword(DEMO_PASSWORD);
-        ReviewerRole daveReviewer = new ReviewerRole(dave);
-        daveReviewer.addExpertiseTopic("Machine Learning");
-        daveReviewer.addExpertiseTopic("Computer Vision");
-        dave.addRole(daveReviewer);
-        saveUser(dave);
-
-        UserAccount erin = new UserAccount(nextUserId(), "Erin Zhang", "erin@cityu.edu.hk", "City University");
-        erin.setPassword(DEMO_PASSWORD);
-        ReviewerRole erinReviewer = new ReviewerRole(erin);
-        erinReviewer.addExpertiseTopic("Databases");
-        erin.addRole(erinReviewer);
-        saveUser(erin);
-
-        UserAccount chairUser = new UserAccount(nextUserId(), "Prof. Lee", "lee@cuhk.edu.hk", "CUHK");
-        chairUser.setPassword(DEMO_PASSWORD);
-        chairUser.addRole(new ChairRole(chairUser));
-        saveUser(chairUser);
-
-        // One sample paper from Alice (City University) on ML.
-        AuthorRole aliceAuthor = alice.getRole(AuthorRole.class);
-        aliceAuthor.submitPaper(
-                "Graph Neural Networks for Citation Recommendation",
-                "We propose a graph neural network that recommends relevant citations "
-                        + "by modelling the citation graph of a manuscript.",
-                Arrays.asList("Machine Learning", "NLP"),
-                Arrays.asList("City University"),
-                this);
-    }
 }
