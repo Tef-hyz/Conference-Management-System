@@ -25,6 +25,6 @@ public class SameInstitutionRule implements ConflictRule {
 
     @Override
     public String getRuleName() {
-        return "SameInstitutionRule";
+        return "Shared institution";
     }
 }

@@ -26,6 +26,6 @@ public class DeclaredConflictRule implements ConflictRule {
 
     @Override
     public String getRuleName() {
-        return "DeclaredConflictRule";
+        return "Declared conflict of interest";
     }
 }
