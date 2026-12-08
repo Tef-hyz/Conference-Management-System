@@ -1,22 +1,36 @@
 package com.conference;
 
-import com.conference.persistence.ConferenceRepository;
-import com.conference.persistence.FileDataStore;
-import com.conference.ui.ConsoleApp;
+import com.conference.controller.DesktopController;
+import com.conference.persistence.DerbyConferenceRepository;
+import com.conference.ui.swing.SwingApp;
 
-/**
- * Application entry point.
- * Wires the file-based repository into the CUI and starts the main loop.
- * No manual configuration is required: the data file is created automatically.
- */
-public class Main {
+import javax.swing.*;
+import java.awt.GraphicsEnvironment;
+import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
 
-    public static void main(String[] args) {
-        try {
-            ConferenceRepository repo = new FileDataStore();
-            new ConsoleApp(repo).run();
-        } catch (com.conference.persistence.StorageException e) {
-            System.err.println("Storage error: " + e.getMessage());
+/** Starts the desktop application against an embedded database. */
+public final class Main {
+    private Main() { }
+
+    public static void main(String[] args) throws Exception {
+        if (GraphicsEnvironment.isHeadless()) {
+            throw new IllegalStateException(SwingApp.TITLE + " requires a graphical desktop.");
+        }
+        Path path = Path.of(System.getProperty("conference.db.path", "data/conference-derby"))
+                .toAbsolutePath().normalize();
+        if (System.getProperty("derby.stream.error.file") == null) {
+            System.setProperty("derby.stream.error.file", path.resolveSibling("derby.log").toString());
+        }
+        CountDownLatch closed = new CountDownLatch(1);
+        try (var repository = new DerbyConferenceRepository(path)) {
+            DesktopController controller = new DesktopController(repository);
+            SwingUtilities.invokeAndWait(() -> new SwingApp(controller, closed::countDown).open());
+            closed.await();
+        } catch (RuntimeException e) {
+            SwingUtilities.invokeAndWait(() -> JOptionPane.showMessageDialog(null, e.getMessage(),
+                    "Could not open " + SwingApp.TITLE, JOptionPane.ERROR_MESSAGE));
+            throw e;
         }
     }
 }
