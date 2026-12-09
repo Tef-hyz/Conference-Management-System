@@ -1,100 +1,64 @@
-# Conference Management System with Reviewer Assignment
+# Conference Management System
 
-## Build and run
+Project 2 is a Java Swing desktop application backed by Apache Derby Embedded over JDBC.
 
-Use JDK 17+ and Maven. Run from this folder:
+## Build, test and run
 
-```text
-mvn package
+Use JDK 17 or later and Maven 3.9 or later. Run from the folder containing `pom.xml`.
+
+```sh
+mvn clean package
 mvn exec:java
 ```
 
-Alternatively, after packaging:
+`mvn test` runs the JUnit 4 suite. Packaging also produces a runnable JAR with Derby included.
 
-```text
-java -jar target/conference-review-system-1.0.jar
+```sh
+java -jar target/conference-review-system-2.0.jar
 ```
 
-Run regression tests with `mvn test`. Tests retain their independent fixtures under
-`target/test-data/`; they never use the application data file.
+On first launch, the app creates `data/conference-derby` and seeds the demo accounts and one manuscript. Later launches reopen the same database. To run a separate demo, point the application to a fresh directory.
 
-## Accounts and existing menus
+```sh
+mvn -Dconference.db.path=target/demo-conference exec:java
+```
 
-Login accepts a User ID or an email (case-insensitive). The seeded password is `123456`.
-U001/U002 are Authors, U003/U004/U005 Reviewers, and U006 Chair.
-Public registration offers Author and Reviewer. An existing Chair can authorise a
-new Chair using Chair menu 9. A new account cannot grant itself Chair.
+The application leaves any Project 1 `.ser` and `.ser.bak` files in place. Derby tests use isolated temporary directories. The original file-repository regression suite uses independent fixtures under `target/test-data`.
 
-Existing menu numbers remain unchanged. Added entries:
+## Demo accounts
 
-- Reviewer 5: update expertise.
-- Chair 6: configuration; 7: conference phase; 8: audit log; 9: authorise a Chair.
-- Author 3 (existing): shows paper status and, after a decision, anonymous feedback.
-- Submission asks for optional registered co-author IDs after the existing fields.
-- At any input, `/cancel` or `q` cancels the task, `/exit` exits, and EOF exits safely.
-  `0` keeps its existing menu meaning and cancels a text field or positive-only number input.
+All demo accounts use password `123456`. Sign in with an ID or an email.
+
+| Role | User ID | Email | Reviewer expertise |
+| --- | --- | --- | --- |
+| Author | U001 | alice@cityu.edu.hk | |
+| Author | U002 | bob@hku.hk | |
+| Reviewer | U003 | carol@polyu.hk | Machine Learning, NLP |
+| Reviewer | U004 | dave@ust.hk | Machine Learning, Computer Vision |
+| Reviewer | U005 | erin@cityu.edu.hk | Databases |
+| Chair | U006 | lee@cuhk.edu.hk | |
+
+## Try the complete workflow
+
+1. Sign in as **U001**. Open **My papers → New submission**. Enter a title, abstract and the topic `Machine Learning`. Use **Choose file…** to attach a Word or PDF manuscript. The seeded manuscript **P001** is also ready for assignment.
+2. Sign in as **U006**. Open **Conference settings → Advance to Review**. Open each paper under **All papers → Reviewer assignments** and select **Auto-assign**. With the default settings, both papers match **U003** and **U004**.
+3. Sign in as **U003**, then **U004**. In each account, open both papers under **Assigned papers** and select **Write review**. Submit a score, confidence and comments. Check the pending workload under **Submitted reviews**.
+4. Sign in as **U006**. Use **Review progress** to confirm that each active paper has two valid reviews. In **Conference settings**, advance to Decision. Open each paper and select **Publish decision**. Supply a reason if the decision differs from the recommendation.
+5. Sign in as **U001** and open the paper from **My papers** to read the anonymous feedback. Exit and relaunch using the same database path to check the published result.
+
+## Manuscript files
+
+A submission can include one optional `.pdf`, `.docx` or `.doc` file up to 20 MiB. The file is saved in Derby together with the paper. Existing Derby databases gain attachment storage on launch, and existing submissions can still be opened.
+
+The paper details offer **Save manuscript** to its authors, the Chair and eligible assigned reviewers. Reviewers receive the submitted copy under a generated filename. Remove author names, affiliations, tracked changes and identifying document metadata before attaching your review copy.
 
 ## Workflow rules
 
-A fresh conference begins in Submission. Settings are editable only in that phase.
-Chair advances Submission -> Review -> Decision using menu 7. Advancing to Decision
-requires completed valid reviews for every non-withdrawn paper. Final decisions are
-published immediately and cannot be changed. More papers cannot be added after Submission.
+- Submissions and conference settings are open during Submission. Only the first author may withdraw an active paper, and only before Decision. A registered Author can be added as a co-author. Co-authors can read the paper’s status and released feedback.
+- Chair advances the conference from Submission to Review to Decision. Every active paper needs the configured number of valid reviews before Decision. The **Review progress** filters show undecided papers or papers with missing reviews.
+- Assignment checks author identity, shared institutions, declared conflicts, workload, duplicate assignments and the configured cap of one or two reviewers. Automatic assignment ranks eligible reviewers by topic matches, then pending workload, then reviewer ID. Topic matching ignores case and surrounding spaces.
+- A pending assignment uses one slot of reviewer capacity until a review is submitted or the assignment is removed. Withdrawals, Chair unassignments and conflict-driven removals preserve historical reviews while excluding them from valid review counts and feedback. Conflict declarations are frozen in the Decision phase.
+- Final decisions use valid reviews only. Scores and confidence are 1–5. The unweighted mean at or above the acceptance threshold recommends acceptance. A score spread at or above the disagreement threshold flags disagreement. Overrides require a reason, and published decisions are permanent.
+- Public registration supports Author, Reviewer or both. A Chair grants the Chair role from **Conference settings**. Multi-role accounts can switch workspaces using the role selector. Reviewers receive only anonymous manuscript projections. Avoid putting identifying information in titles, abstracts or review comments.
 
-Required reviewers can be 1 or 2; neither manual nor automatic assignment can exceed
-the configured count or the absolute cap of two. Workload counts assigned papers whose
-reviews have not yet been successfully submitted. A successful review releases capacity
-without removing the assignment or review record. Failed or duplicate submissions do not
-release additional capacity. Withdrawal and conflict-driven unassignment also release any
-remaining pending capacity. On restart, pending workload is rebuilt from stored reviews,
-including for snapshots saved before this completion-counting rule was introduced.
-
-Automatic assignment compares case-insensitive, trimmed topic names by set intersection.
-It ranks by matching topic count descending, workload ascending, then reviewer ID.
-Zero-match candidates are not automatically selected; a shortfall is reported. Manual
-assignment allows human judgement on expertise but enforces the same conflicts, capacity,
-phase, duplicate and count limits. To get a match, use the same topic names on both sides.
-
-The score and confidence range is 1-5; comments and submission metadata must be non-empty.
-The mean score is unweighted; mean >= acceptance threshold recommends acceptance.
-Significant disagreement means max(score)-min(score) >= disagreement threshold.
-A Chair must supply a reason to override a recommendation.
-
-Only the submitting author (the first author) can withdraw, before Decision and before
-any final decision. Withdrawal hides the paper and its old reviews from Reviewers,
-removes the paper's reviewer IDs, and releases workload. Historical review records
-remain stored for provenance. New conflicts before Decision remove affected assignments;
-old conflicted reviews are excluded from valid completion, averages and author feedback.
-A replacement must review before proceeding. Conflicts are frozen in Decision phase.
-
-Paper stores the sole assignment relationship as reviewer IDs. ReviewerRole stores
-neither Paper entities nor assignment/completion lists: it queries the repository for
-assigned IDs and derives pending workload from Paper assignments and saved Reviews.
-Its repository reference is transient and rebound after loading or rolling back data.
-Older reviewer-side assignment and completion fields are ignored when loading snapshots.
-
-Co-authors must already have Author accounts. Their account affiliations are always
-included in conflict checks even if other affiliations are entered. Reviewer views omit
-structured author identity and affiliation fields; author outputs omit reviewer IDs.
-Free-text self-identification is not automatically redacted.
-
-## Persistence and failures
-
-Data is saved to `data/conference-data.ser`, relative to the working directory.
-State and audit events commit together. A completed temporary snapshot is flushed and
-atomically moved into place; the previous snapshot is retained as `.ser.bak`.
-A failed save restores the in-memory transaction, reports a storage error and stops the
-session without a success message. Do not continue using objects retained from a rolled-back
-transaction in external API clients; reacquire them from the repository.
-
-An unreadable, wrong-type or null existing snapshot is preserved and startup stops.
-No demo reset or automatic overwrite occurs. Keep the original and inspect the backup
-before any manual recovery. Valid older snapshots are read with serialVersionUID 1;
-missing configuration/audit fields receive defaults and a migration event. No past audit
-history or decision reasons are fabricated. Legacy snapshots with duplicate roles,
-missing references or more than two reviewers are rejected for explicit repair rather
-than silently discarding data. Legacy withdrawn-paper assignments are normalised in memory.
-
-Concurrent writers and network deployment are outside this local, single-process project.
-The application requires a filesystem supporting atomic replacement; otherwise it fails
-safely. Abandoned temporary snapshot files can remain after an interrupted or failed save.
+The Swing views call an authenticated application controller and shared business services. The JDBC DAO saves related state changes and their audit records in a single transaction. The established conflict strategies apply to assignment eligibility and valid review checks.
