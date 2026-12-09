@@ -31,17 +31,16 @@ public class DerbyWorkflowTest {
     private DerbyConferenceRepository repo;
     private DesktopController app;
 
-    @Before public void openDatabase() {
+    @Before public void setUp() {
         database = folder.getRoot().toPath().resolve("conference");
-        repo = new DerbyConferenceRepository(database);
-        app = new DesktopController(repo);
+        openDatabase();
     }
 
     @After public void closeDatabase() {
         repo.close();
     }
 
-    @Test public void firstBootSeedsOnceAndSubmissionSurvivesDatabaseShutdown() {
+    @Test public void submissionSurvivesRestart() {
         assertEquals(6, repo.findAllUsers().size());
         assertEquals(1, repo.findAllPapers().size());
         assertEquals(ConferencePhase.SUBMISSION, repo.getConfiguration().getPhase());
@@ -60,7 +59,22 @@ public class DerbyWorkflowTest {
         assertEquals(PaperStatus.SUBMITTED, restored.status());
     }
 
-    @Test public void coAuthorOrderAndAffiliationsSurviveReloadAndOnlyFirstAuthorCanWithdraw() {
+    @Test public void enforcesTitleLengthLimit() {
+        Session author = login("U001");
+        String titleAtLimit = "A".repeat(2048);
+        int auditCount = repo.findAuditEvents().size();
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+                app.submitPaper(author, titleAtLimit + "B", "An abstract.", List.of("NLP"), List.of("City University"), List.of()));
+        assertEquals("Paper title must be 2048 characters or fewer.", error.getMessage());
+        assertEquals(1, repo.findAllPapers().size());
+        assertEquals(auditCount, repo.findAuditEvents().size());
+
+        String id = app.submitPaper(author, titleAtLimit, "An abstract.", List.of("NLP"), List.of("City University"), List.of());
+        assertEquals(titleAtLimit, repo.findPaper(id).getTitle());
+    }
+
+    @Test public void preservesAuthorsAndWithdrawalRights() {
         String third = app.register("Third Author", "third@example.org", "Other University",
                 "password", true, false, List.of());
         String id = submit(login("U001"), List.of(third, "U002", third));
@@ -76,9 +90,8 @@ public class DerbyWorkflowTest {
         assertEquals(PaperStatus.WITHDRAWN, repo.findPaper(id).getStatus());
     }
 
-    @Test public void exactlyTwoValidReviewsReleaseWorkloadAndPermitDecisionAfterDetachedReload() {
-        Session chair = login("U006");
-        app.advance(chair, ConferencePhase.REVIEW);
+    @Test public void twoReviewsUnlockDecision() {
+        Session chair = startReview();
         assertEquals(2, app.autoAssign(chair, "P001").assigned());
         Paper beforeReviews = repo.findPaper("P001");
         assertNotSame(beforeReviews, repo.findPaper("P001"));
@@ -95,14 +108,13 @@ public class DerbyWorkflowTest {
         assertThrows(IllegalStateException.class, () -> app.advance(chairWithGap, ConferencePhase.DECISION));
 
         app.submitReview(login("U004"), "P001", 5, 5, "Specific second review.");
-        chair = login("U006");
-        assertEquals(0, app.chairWorkspace(chair).papers().get(0).gap());
+        Session decisionChair = login("U006");
+        assertEquals(0, app.chairWorkspace(decisionChair).papers().get(0).gap());
         assertTrue(new DecisionService(repo).isReady(beforeReviews));
-        app.advance(chair, ConferencePhase.DECISION);
-        Session finalChair = chair;
-        assertThrows(IllegalArgumentException.class, () -> app.publish(finalChair, "P001", false, ""));
-        app.publish(chair, "P001", true, "");
-        assertThrows(IllegalStateException.class, () -> app.publish(finalChair, "P001", false, "Too late"));
+        app.advance(decisionChair, ConferencePhase.DECISION);
+        assertThrows(IllegalArgumentException.class, () -> app.publish(decisionChair, "P001", false, ""));
+        app.publish(decisionChair, "P001", true, "");
+        assertThrows(IllegalStateException.class, () -> app.publish(decisionChair, "P001", false, "Too late"));
         assertNotNull(repo.findPaper("P001").getDecisionTime());
         reopen();
 
@@ -114,10 +126,9 @@ public class DerbyWorkflowTest {
         assertTrue(feedback.stream().noneMatch(line -> line.contains("U003") || line.contains("U004")));
     }
 
-    @Test public void staleDetachedReviewerCannotBypassConflictAndHistoricalReviewBecomesInvisible() {
+    @Test public void conflictRevokesReviewerAccess() {
         ReviewerRole detached = repo.findUser("U003").getRole(ReviewerRole.class);
-        Session chair = login("U006");
-        app.advance(chair, ConferencePhase.REVIEW);
+        Session chair = startReview();
         app.assign(chair, "P001", "U003");
         Session reviewer = login("U003");
         app.submitReview(reviewer, "P001", 4, 3, "Historical comment.");
@@ -127,15 +138,14 @@ public class DerbyWorkflowTest {
         assertNull(new ReviewService(repo).getAssignedPaperView(detached, "P001"));
         assertTrue(app.reviewerWorkspace(reviewer).assignments().isEmpty());
         assertEquals(1, repo.findReviewsByPaper("P001").size());
-        chair = login("U006");
-        assertEquals(0, app.chairPaper(chair, "P001").summary().reviews().size());
-        Session currentChair = chair;
+        Session currentChair = login("U006");
+        assertEquals(0, app.chairPaper(currentChair, "P001").summary().reviews().size());
         assertThrows(IllegalStateException.class, () -> app.assign(currentChair, "P001", "U003"));
         assertThrows(IllegalStateException.class, () -> app.assign(currentChair, "P001", "U005"));
-        assertEquals(1, app.autoAssign(chair, "P001").shortfall());
+        assertEquals(1, app.autoAssign(currentChair, "P001").shortfall());
     }
 
-    @Test public void cancellingAnAssignmentKeepsReviewHistoryAndAllowsReplacement() {
+    @Test public void replacesReviewerAndKeepsHistory() {
         Session chair = login("U006");
         app.configure(chair, 1, 1, 3, 2);
         app.advance(chair, ConferencePhase.REVIEW);
@@ -156,9 +166,8 @@ public class DerbyWorkflowTest {
         assertTrue(feedback.get(1).contains("Replacement review."));
     }
 
-    @Test public void failedAuditInsertRollsBackAssignmentAndPaperStatus() throws Exception {
-        Session chair = login("U006");
-        app.advance(chair, ConferencePhase.REVIEW);
+    @Test public void auditFailureRollsBackAssignment() throws Exception {
+        Session chair = startReview();
         prohibitAudit("REVIEWER_ASSIGNED");
         int events = repo.findAuditEvents().size();
         assertThrows(StorageException.class, () -> app.assign(chair, "P001", "U003"));
@@ -170,9 +179,8 @@ public class DerbyWorkflowTest {
         assertEquals(PaperStatus.SUBMITTED, repo.findPaper("P001").getStatus());
     }
 
-    @Test public void failedReviewAuditLeavesPendingWorkAndNoReview() throws Exception {
-        Session chair = login("U006");
-        app.advance(chair, ConferencePhase.REVIEW);
+    @Test public void auditFailureRollsBackReview() throws Exception {
+        Session chair = startReview();
         app.assign(chair, "P001", "U003");
         prohibitAudit("REVIEW_SUBMITTED");
         Session reviewer = login("U003");
@@ -181,7 +189,7 @@ public class DerbyWorkflowTest {
         assertTrue(repo.findReviewsByPaper("P001").isEmpty());
     }
 
-    @Test public void failedDecisionAuditLeavesPaperUndecidedAfterReopen() throws Exception {
+    @Test public void auditFailureRollsBackDecision() throws Exception {
         Session chair = login("U006");
         app.configure(chair, 1, 3, 3, 2);
         app.advance(chair, ConferencePhase.REVIEW);
@@ -201,7 +209,7 @@ public class DerbyWorkflowTest {
         assertThrows(IllegalStateException.class, () -> app.feedback(author, "P001"));
     }
 
-    @Test public void roleDispatchUsesLiveSessionAndAnonymousProjection() {
+    @Test public void checksRolesAndAnonymity() {
         String multi = app.register("Dual Role", "dual@example.org", "Independent", "password",
                 true, true, List.of("NLP"));
         assertThrows(IllegalArgumentException.class, () -> app.register("Dup", "DUAL@EXAMPLE.ORG", "Independent",
@@ -227,19 +235,18 @@ public class DerbyWorkflowTest {
         assertThrows(IllegalStateException.class, () -> app.reviewerWorkspace(elevated));
     }
 
-    @Test public void assignmentEligibilityReadsCurrentPaperAndReviewerInsteadOfSuppliedFields() {
+    @Test public void eligibilityUsesStoredRecords() {
         Paper stale = repo.findPaper("P001");
         stale.addAssignedReviewer("U003");
         ReviewerRole detached = repo.findUser("U003").getRole(ReviewerRole.class);
         detached.declareConflict("P001");
-        Session chair = login("U006");
-        app.advance(chair, ConferencePhase.REVIEW);
+        startReview();
         AssignmentService service = new AssignmentService(ConflictChecker.standard(), repo);
         assertTrue(service.isEligible(stale, detached));
         assertTrue(repo.findPaper("P001").getAssignedReviewerIds().isEmpty());
     }
 
-    @Test public void pdfAndWordManuscriptsSurviveShutdownAndExportUnchanged() throws Exception {
+    @Test public void manuscriptsSurviveRestart() throws Exception {
         Path pdf = pdfFixture("Author private filename.PDF");
         Path word = folder.getRoot().toPath().resolve("manuscript.docx");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(word))) {
@@ -266,15 +273,14 @@ public class DerbyWorkflowTest {
         assertEquals(2, repo.findAuditEvents().stream().filter(event -> event.getAction().equals("MANUSCRIPT_ATTACHED")).count());
     }
 
-    @Test public void reviewerCanExportOnlyWhileEligibleAndAssigned() throws Exception {
+    @Test public void onlyEligibleReviewersCanExport() throws Exception {
         Path source = pdfFixture("Private author name.pdf");
         String id = submitWithFile(login("U001"), source, List.of());
         Path target = folder.getRoot().toPath().resolve("review-copy.pdf");
         Session otherAuthor = login("U002");
         assertThrows(IllegalStateException.class,
                 () -> app.exportManuscript(otherAuthor, DesktopController.Role.AUTHOR, id, target, false));
-        Session chair = login("U006");
-        app.advance(chair, ConferencePhase.REVIEW);
+        startReview();
         Session unassigned = login("U003");
         assertThrows(IllegalStateException.class,
                 () -> app.exportManuscript(unassigned, DesktopController.Role.REVIEWER, id, target, false));
@@ -295,7 +301,7 @@ public class DerbyWorkflowTest {
         assertNotNull(repo.findManuscript(id));
     }
 
-    @Test public void invalidAndOversizeAttachmentsLeaveNoSubmission() throws Exception {
+    @Test public void rejectsInvalidAttachments() throws Exception {
         Path wrong = folder.getRoot().toPath().resolve("renamed.pdf");
         Files.writeString(wrong, "This is a text file.");
         Path large = folder.getRoot().toPath().resolve("large.pdf");
@@ -308,7 +314,7 @@ public class DerbyWorkflowTest {
         assertEquals(1, repo.findAllPapers().size());
     }
 
-    @Test public void attachmentWriteFailureRollsBackPaperAndAudit() throws Exception {
+    @Test public void attachmentFailureRollsBackSubmission() throws Exception {
         Path source = pdfFixture("valid.pdf");
         try (var connection = DriverManager.getConnection("jdbc:derby:" + database);
              var statement = connection.createStatement()) {
@@ -321,7 +327,7 @@ public class DerbyWorkflowTest {
         assertEquals(before, repo.findAuditEvents().size());
     }
 
-    @Test public void olderDerbyDatabaseReopensWithAttachmentStorageAndExistingPapers() throws Exception {
+    @Test public void upgradesLegacySchema() throws Exception {
         String existing = submit(login("U001"), List.of("U002"));
         try (var connection = DriverManager.getConnection("jdbc:derby:" + database);
              var statement = connection.createStatement()) {
@@ -350,8 +356,18 @@ public class DerbyWorkflowTest {
 
     private void reopen() {
         repo.close();
+        openDatabase();
+    }
+
+    private void openDatabase() {
         repo = new DerbyConferenceRepository(database);
         app = new DesktopController(repo);
+    }
+
+    private Session startReview() {
+        Session chair = login("U006");
+        app.advance(chair, ConferencePhase.REVIEW);
+        return chair;
     }
 
     private Session login(String id) { return app.login(id, "123456"); }
