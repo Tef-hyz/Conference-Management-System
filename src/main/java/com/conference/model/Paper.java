@@ -12,6 +12,7 @@ import java.util.List;
 public class Paper implements Serializable {
 
     private static final long serialVersionUID = 1L;
+    private static final int MAX_TITLE_LENGTH = 2048;
 
     private final String paperId;
     private String title;
@@ -78,7 +79,14 @@ public class Paper implements Serializable {
     }
 
     public void setTitle(String title) {
-        this.title = required(title, "Paper title");
+        this.title = validateTitle(title);
+    }
+
+    public static String validateTitle(String title) {
+        String value = required(title, "Paper title");
+        if (value.length() > MAX_TITLE_LENGTH)
+            throw new IllegalArgumentException("Paper title must be " + MAX_TITLE_LENGTH + " characters or fewer.");
+        return value;
     }
 
     public String getAbstractText() {
