@@ -7,6 +7,8 @@ import javax.swing.*;
 import javax.swing.border.Border;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableModel;
+import javax.swing.table.TableRowSorter;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
@@ -15,6 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 final class Ui {
     static final Color INK = new Color(23, 37, 45);
@@ -255,8 +258,18 @@ final class Ui {
         Column(String title, int width, Function<T, ?> value) { this(title, width, String.class, value); }
     }
 
+    static JComponent emptyTableBody(String text) {
+        JLabel message = label(text, 14, Font.PLAIN, MUTED);
+        message.setHorizontalAlignment(SwingConstants.CENTER);
+        JPanel panel = card(new BorderLayout(), 24);
+        panel.setPreferredSize(new Dimension(0, 150));
+        panel.add(message);
+        return panel;
+    }
+
     static final class DataTable<T> extends JTable {
         private final List<T> rows;
+        private final TableRowSorter<TableModel> sorter;
 
         DataTable(List<T> rows, List<Column<T>> columns) {
             this.rows = List.copyOf(rows);
@@ -269,7 +282,8 @@ final class Ui {
                     return columns.get(column).value().apply(DataTable.this.rows.get(row));
                 }
             });
-            setAutoCreateRowSorter(true);
+            sorter = new TableRowSorter<>(getModel());
+            setRowSorter(sorter);
             setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             setRowHeight(40);
             setShowGrid(false);
@@ -313,6 +327,14 @@ final class Ui {
             setDefaultRenderer(PaperStatus.class, renderer);
         }
 
+        void filterRows(Predicate<T> matches) {
+            sorter.setRowFilter(new RowFilter<>() {
+                @Override public boolean include(Entry<? extends TableModel, ? extends Integer> entry) {
+                    return matches.test(rows.get(entry.getIdentifier()));
+                }
+            });
+        }
+
         T selected() {
             int row = getSelectedRow();
             return row < 0 ? null : rows.get(convertRowIndexToModel(row));
@@ -327,14 +349,7 @@ final class Ui {
         }
 
         JComponent body(String empty) {
-            if (rows.isEmpty()) {
-                JLabel message = label(empty, 14, Font.PLAIN, MUTED);
-                message.setHorizontalAlignment(SwingConstants.CENTER);
-                JPanel panel = card(new BorderLayout(), 24);
-                panel.setPreferredSize(new Dimension(0, 150));
-                panel.add(message);
-                return panel;
-            }
+            if (rows.isEmpty()) return emptyTableBody(empty);
             JScrollPane scroll = scroll(this);
             scroll.setPreferredSize(new Dimension(0, Math.min(420, Math.max(160, 38 + getRowCount() * 40))));
             return scroll;

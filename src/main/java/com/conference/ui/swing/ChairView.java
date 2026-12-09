@@ -30,19 +30,19 @@ final class ChairView {
         } else {
             app.fetch(() -> app.controller().chairWorkspace(app.session()), workspace -> {
                 if (page == Page.SETTINGS) settings(workspace);
-                else papers(page, workspace, page == Page.PROGRESS ? progressFilter : 0);
+                else papers(page, workspace);
             });
         }
     }
 
-    private void papers(Page page, ChairWorkspace workspace, int filterIndex) {
+    private void papers(Page page, ChairWorkspace workspace) {
+        String description = page == Page.PROGRESS ? "Track review coverage and see which papers still need attention."
+                : "Open a submission to manage assignments, inspect reviews or publish a decision.";
+        app.workspace(page, page.label, description, workspace.settings().getPhase(), paperList(page, workspace.papers()));
+    }
+
+    JPanel paperList(Page page, List<Progress> all) {
         boolean progress = page == Page.PROGRESS;
-        List<Progress> all = workspace.papers();
-        List<Progress> rows = switch (filterIndex) {
-            case 1 -> all.stream().filter(Progress::needsAttention).toList();
-            case 2 -> all.stream().filter(row -> row.gap() > 0).toList();
-            default -> all;
-        };
         JPanel body = layout(new BorderLayout(0, 14));
         JPanel metrics = layout(new GridLayout(1, 3, 12, 0));
         metrics.add(metric(String.valueOf(all.size()), "Total papers"));
@@ -63,7 +63,7 @@ final class ChairView {
             columns.add(new Column<>("Status", 161, PaperStatus.class, Progress::status));
             columns.add(new Column<>("Valid reviews", 116, row -> row.valid() + " / " + row.required()));
         }
-        var table = new DataTable<>(rows, columns);
+        var table = new DataTable<>(all, columns);
         JButton open = secondary("Open paper", () -> {
             Progress selected = table.selected();
             if (selected != null) loadPaper(page, selected.id());
@@ -73,25 +73,35 @@ final class ChairView {
         table.onOpen(open::doClick);
         JPanel ledger = layout(new BorderLayout(0, 10));
         JPanel toolbar = layout(new BorderLayout());
+        CardLayout resultsLayout = new CardLayout();
+        JPanel results = layout(resultsLayout);
+        results.add(table.body("No papers have been submitted."), "papers");
         if (progress) {
+            results.add(emptyTableBody("No papers match this filter."), "noMatches");
             JComboBox<String> filter = new JComboBox<>(new String[] {"All papers", "Needs attention", "Missing reviews"});
-            filter.setSelectedIndex(filterIndex);
+            filter.setSelectedIndex(progressFilter);
             filter.getAccessibleContext().setAccessibleName("Filter review progress");
-            filter.addActionListener(e -> {
+            Runnable applyFilter = () -> {
                 progressFilter = filter.getSelectedIndex();
-                papers(page, workspace, progressFilter);
-            });
+                table.clearSelection();
+                table.filterRows(switch (progressFilter) {
+                    case 1 -> Progress::needsAttention;
+                    case 2 -> row -> row.gap() > 0;
+                    default -> row -> true;
+                });
+                resultsLayout.show(results, progressFilter > 0 && table.getRowCount() == 0 ? "noMatches" : "papers");
+            };
+            filter.addActionListener(e -> applyFilter.run());
+            applyFilter.run();
             JLabel label = label("Show", 13, Font.BOLD, INK);
             label.setLabelFor(filter);
             toolbar.add(actions(label, filter), BorderLayout.WEST);
         } else toolbar.add(label("Conference submissions", 16, Font.BOLD, INK), BorderLayout.WEST);
         toolbar.add(actions(open, secondary("Refresh", () -> show(page))), BorderLayout.EAST);
         ledger.add(toolbar, BorderLayout.NORTH);
-        ledger.add(table.body(rows.isEmpty() && filterIndex > 0 ? "No papers match this filter." : "No papers have been submitted."));
+        ledger.add(results);
         body.add(ledger);
-        String description = progress ? "Track review coverage and see which papers still need attention."
-                : "Open a submission to manage assignments, inspect reviews or publish a decision.";
-        app.workspace(page, page.label, description, workspace.settings().getPhase(), body);
+        return body;
     }
 
     private static boolean decided(PaperStatus status) {
