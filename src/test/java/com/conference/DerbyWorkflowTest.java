@@ -9,6 +9,8 @@ import com.conference.service.AssignmentService;
 import com.conference.service.ConflictChecker;
 import com.conference.service.DecisionService;
 import com.conference.service.ReviewService;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.junit.*;
 import org.junit.rules.TemporaryFolder;
 
@@ -304,13 +306,20 @@ public class DerbyWorkflowTest {
     @Test public void rejectsInvalidAttachments() throws Exception {
         Path wrong = folder.getRoot().toPath().resolve("renamed.pdf");
         Files.writeString(wrong, "This is a text file.");
+        Path truncated = folder.getRoot().toPath().resolve("truncated.pdf");
+        Files.writeString(truncated, "%PDF-1.7\n", StandardCharsets.US_ASCII);
         Path large = folder.getRoot().toPath().resolve("large.pdf");
         try (var channel = Files.newByteChannel(large, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             channel.position(Manuscript.MAX_BYTES).write(ByteBuffer.wrap(new byte[] {1}));
         }
         Session author = login("U001");
+        int auditCount = repo.findAuditEvents().size();
         assertThrows(IllegalArgumentException.class, () -> submitWithFile(author, wrong, List.of()));
+        var truncatedError = assertThrows(IllegalArgumentException.class,
+                () -> submitWithFile(author, truncated, List.of()));
+        assertTrue(truncatedError.getMessage().contains("PDF is damaged or unreadable"));
         assertThrows(IllegalArgumentException.class, () -> submitWithFile(author, large, List.of()));
+        assertEquals(auditCount, repo.findAuditEvents().size());
         assertEquals(1, repo.findAllPapers().size());
     }
 
@@ -345,8 +354,12 @@ public class DerbyWorkflowTest {
     }
 
     private Path pdfFixture(String filename) throws Exception {
-        return Files.writeString(folder.getRoot().toPath().resolve(filename),
-                "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n", StandardCharsets.US_ASCII);
+        Path path = folder.getRoot().toPath().resolve(filename);
+        try (var document = new PDDocument()) {
+            document.addPage(new PDPage());
+            document.save(path.toFile());
+        }
+        return path;
     }
 
     private String submitWithFile(Session author, Path file, List<String> coAuthors) {

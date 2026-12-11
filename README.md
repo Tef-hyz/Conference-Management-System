@@ -17,7 +17,7 @@ mvn exec:java
 java -jar target/conference-review-system-2.0.jar
 ```
 
-On first launch, the app creates `data/conference-derby` and seeds the demo accounts and one manuscript. Later launches reopen the same database. To run a separate demo, point the application to a fresh directory.
+On first launch, the app creates `data/conference-derby` and seeds the demo accounts and one sample submission. The sample submission has no attached file. Later launches reopen the same database. To run a separate demo, point the application to a fresh directory.
 
 ```sh
 mvn -Dconference.db.path=target/demo-conference exec:java
@@ -40,7 +40,7 @@ All demo accounts use password `123456`. Sign in with an ID or an email.
 
 ## Try the complete workflow
 
-1. Sign in as **U001**. Open **My papers → New submission**. Enter a title, abstract and the topic `Machine Learning`. Use **Choose file…** to attach a Word or PDF manuscript. The seeded manuscript **P001** is also ready for assignment.
+1. Sign in as **U001**. Open **My papers → New submission**. Enter a title, abstract and the topic `Machine Learning`. Use **Choose file…** to attach a Word or PDF manuscript. The sample submission **P001** is also ready for assignment.
 2. Sign in as **U006**. Open **Conference settings → Advance to Review**. Open each paper under **All papers → Reviewer assignments** and select **Auto-assign**. With the default settings, both papers match **U003** and **U004**.
 3. Sign in as **U003**, then **U004**. In each account, open both papers under **Assigned papers** and select **Write review**. Submit a score, confidence and comments. Check the pending workload under **Submitted reviews**.
 4. Sign in as **U006**. Use **Review progress** to confirm that each active paper has two valid reviews. In **Conference settings**, advance to Decision. Open each paper and select **Publish decision**. Supply a reason if the decision differs from the recommendation.

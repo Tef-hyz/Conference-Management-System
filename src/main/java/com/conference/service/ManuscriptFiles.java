@@ -1,6 +1,10 @@
 package com.conference.service;
 
 import com.conference.model.Manuscript;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
+import org.apache.pdfbox.pdfparser.PDFParser;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,7 +30,7 @@ public final class ManuscriptFiles {
         try (InputStream stream = Files.newInputStream(path)) {
             Manuscript manuscript = new Manuscript(format, stream.readNBytes(Manuscript.MAX_BYTES + 1));
             boolean valid = switch (format) {
-                case PDF -> matches(manuscript.content(), 0, PDF_HEADER);
+                case PDF -> isPdf(manuscript.content());
                 case DOCX -> isWordPackage(path);
                 case DOC -> isWordCompoundFile(manuscript.content());
             };
@@ -34,6 +38,21 @@ public final class ManuscriptFiles {
             return manuscript;
         } catch (IOException e) {
             throw new IllegalStateException("Could not read the manuscript file. Check that it is available and readable.", e);
+        }
+    }
+
+    private static boolean isPdf(byte[] content) {
+        if (!matches(content, 0, PDF_HEADER)) return false;
+
+        try (var source = new RandomAccessReadBuffer(content);
+             PDDocument document = new PDFParser(source).parse(false)) {
+            if (document.getNumberOfPages() > 0) return true;
+            throw new IllegalArgumentException("The selected PDF has no pages. Choose a PDF with at least one page.");
+        } catch (InvalidPasswordException e) {
+            // Password-protected PDFs can still be stored and shared as attachments.
+            return true;
+        } catch (IOException e) {
+            throw new IllegalArgumentException("The selected PDF is damaged or unreadable. Choose a PDF that opens in a reader.", e);
         }
     }
 
